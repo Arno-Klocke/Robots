@@ -14,6 +14,7 @@ class KRLPostProcessor : IPostProcessor
     public void Validate(Program program, IReadOnlyList<ProgramTarget> targets)
     {
         PostProcessorUtil.RejectProcessMotions(program, targets);
+        PostProcessorUtil.RejectCircularMotions(program, targets);
 
         if (program.RobotSystem is not SystemKuka system)
             throw new ArgumentException("The KRL post processor requires a KUKA robot system.", nameof(program));

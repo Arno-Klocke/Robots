@@ -205,6 +205,12 @@ static class TestRobots
 
     public static RobotSystem AbbIrb120(bool omniCore = false) => Parse(AbbIrb120SystemXml(omniCore));
 
+    // The Yaskawa post processor writes pulses, so every joint needs pulsesPerDegree.
+    public static RobotSystem YaskawaIrb120Geometry() =>
+        Parse(AbbIrb120SystemXml()
+            .Replace("manufacturer=\"ABB\"", "manufacturer=\"Yaskawa\"", StringComparison.Ordinal)
+            .Replace("<Revolute ", "<Revolute pulsesPerDegree=\"1000\" ", StringComparison.Ordinal));
+
     public static RobotSystem AbbIrb120WithCustomExternal() => Parse(AbbIrb120WithCustomExternalXml);
 
     public static RobotSystem AbbTwoGroupWithCustomExternal() => Parse(AbbTwoGroupWithCustomExternalXml);

@@ -16,7 +16,10 @@ public interface IProgram
 
 public class Program : IProgram
 {
-    public static bool IsValidIdentifier(string name, out string error)
+    public static bool IsValidIdentifier(string name, out string error) =>
+        IsValidIdentifier(name, out error, allowLeadingDigit: false);
+
+    internal static bool IsValidIdentifier(string name, out string error, bool allowLeadingDigit)
     {
         if (name.Length == 0)
         {
@@ -32,9 +35,9 @@ public class Program : IProgram
             return false;
         }
 
-        if (!char.IsAsciiLetter(name[0]))
+        if (!char.IsAsciiLetter(name[0]) && !(allowLeadingDigit && char.IsAsciiDigit(name[0])))
         {
-            error = "name must start with a letter.";
+            error = allowLeadingDigit ? "name must start with a letter or a digit." : "name must start with a letter.";
             return false;
         }
 
@@ -205,7 +208,7 @@ public class Program : IProgram
             name = $"{name}_{group}_000";
         }
 
-        if (!IsValidIdentifier(name, out var error))
+        if (!IsValidIdentifier(name, out var error, robotSystem.Manufacturer == Manufacturers.Yaskawa))
             AddError("Program " + error);
     }
 

@@ -28,6 +28,7 @@ class FrankyPostProcessor : IPostProcessor
             throw new ArgumentException("The Franky post processor requires a Franka Emika robot system.", nameof(program));
 
         PostProcessorUtil.RejectExternalAxes(program, system, "Franka Emika");
+        PostProcessorUtil.RejectCircularMotions(program, targets);
 
         for (int i = 0; i < targets.Count; i++)
         {

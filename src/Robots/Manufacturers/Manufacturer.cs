@@ -2,7 +2,7 @@
 
 namespace Robots;
 
-public enum Manufacturers { ABB, KUKA, UR, Staubli, FrankaEmika, Doosan, Fanuc, Igus, Jaka, All };
+public enum Manufacturers { ABB, KUKA, UR, Staubli, FrankaEmika, Doosan, Fanuc, Igus, Jaka, Yaskawa, All };
 
 abstract class ManufacturerDefinition
 {
@@ -61,6 +61,7 @@ static class ManufacturerCatalog
             Manufacturers.Fanuc => FanucDefinition.Instance,
             Manufacturers.Igus => IgusDefinition.Instance,
             Manufacturers.Jaka => JakaDefinition.Instance,
+            Manufacturers.Yaskawa => YaskawaDefinition.Instance,
             Manufacturers.All => null,
             _ => null
         };

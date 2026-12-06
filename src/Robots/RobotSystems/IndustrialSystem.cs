@@ -81,4 +81,5 @@ public abstract class IndustrialSystem : RobotSystem
         IndustrialSystemKinematics.Solve(this, targets, prevJoints);
 
     public override double DegreeToRadian(double degree, int i, int group = 0) => MechanicalGroups[group].DegreeToRadian(CheckFinite(degree, nameof(degree)), i);
+    public override double RadianToDegree(double radian, int i, int group = 0) => MechanicalGroups[group].RadianToDegree(CheckFinite(radian, nameof(radian)), i);
 }

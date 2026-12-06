@@ -171,6 +171,7 @@ public abstract class RobotSystem
 
     private protected abstract List<KinematicSolution> SolveKinematics(IReadOnlyList<Target> targets, IReadOnlyList<double[]?>? prevJoints);
     public abstract double DegreeToRadian(double degree, int i, int group = 0);
+    public abstract double RadianToDegree(double radian, int i, int group = 0);
     public abstract double[] PlaneToNumbers(Plane plane);
     public abstract Plane NumbersToPlane(double[] numbers);
 

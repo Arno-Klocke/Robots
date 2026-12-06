@@ -50,12 +50,12 @@ public class SystemTarget
         return Lerp(prevTarget, robot, t, start, end, targets);
     }
 
-    internal Target[] Lerp(SystemTarget prevTarget, RobotSystem robot, double t, double start, double end, Target[] targets)
+    internal Target[] Lerp(SystemTarget prevTarget, RobotSystem robot, double t, double start, double end, Target[] targets, CircularArc?[]? arcs = null)
     {
         ArgumentOutOfRangeException.ThrowIfNotEqual(targets.Length, ProgramTargets.Count, nameof(targets));
 
         for (int i = 0; i < targets.Length; i++)
-            targets[i] = ProgramTargets[i].Lerp(prevTarget.ProgramTargets[i], robot, t, start, end);
+            targets[i] = ProgramTargets[i].Lerp(prevTarget.ProgramTargets[i], robot, t, start, end, arcs?[i]);
 
         return targets;
     }

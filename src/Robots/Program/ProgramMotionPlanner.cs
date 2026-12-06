@@ -161,10 +161,15 @@ class ProgramMotionPlanner
         if (_program.Errors.Count > 0)
             return prevJoints;
 
+        var arcs = CreateArcs(systemTargets, index);
+
+        if (_program.Errors.Count > 0)
+            return prevJoints;
+
         // Endpoint solving must not replace the starting reference for path checking.
         prevJoints = previous.JointSets(prevJoints);
         AddWaitTime(systemTarget, previous, true, ref time);
-        var prevStep = InterpolateSegment(systemTarget, previous, modes, targets, ref prevJoints, stepSize, ref time, out var segmentTime);
+        var prevStep = InterpolateSegment(systemTarget, previous, modes, targets, arcs, ref prevJoints, stepSize, ref time, out var segmentTime);
 
         if (_program.Errors.Count > 0)
             return prevJoints;
@@ -173,13 +178,14 @@ class ProgramMotionPlanner
         SetInterpolatedEndpoint(systemTarget, prevStep, modes);
         CheckUndefined(systemTarget, systemTargets);
         FinalizeTarget(systemTarget, prevStep, time, segmentTime);
+        CheckArcConfiguration(systemTarget, previous);
 
         return prevJoints;
     }
 
-    SystemTarget InterpolateSegment(SystemTarget systemTarget, SystemTarget previous, IReadOnlyList<EndpointMode> modes, Target[] targets, ref double[][]? prevJoints, double stepSize, ref double time, out SegmentSpeed totalSpeed)
+    SystemTarget InterpolateSegment(SystemTarget systemTarget, SystemTarget previous, IReadOnlyList<EndpointMode> modes, Target[] targets, CircularArc?[] arcs, ref double[][]? prevJoints, double stepSize, ref double time, out SegmentSpeed totalSpeed)
     {
-        int divisions = GetDivisions(systemTarget, previous, stepSize);
+        int divisions = GetDivisions(systemTarget, previous, arcs, stepSize);
         var prevStep = ResetTiming(previous.ShallowClone());
 
         // An unsubdivided direct endpoint was already solved from the previous pose.
@@ -200,7 +206,7 @@ class ProgramMotionPlanner
             }
             else
             {
-                _ = systemTarget.Lerp(previous, _robotSystem, t, 0.0, 1.0, targets);
+                _ = systemTarget.Lerp(previous, _robotSystem, t, 0.0, 1.0, targets, arcs);
                 prevJoints = SolveSample(interTarget, targets, prevJoints, prevStep);
             }
 
@@ -224,7 +230,7 @@ class ProgramMotionPlanner
         return prevStep;
     }
 
-    int GetDivisions(SystemTarget systemTarget, SystemTarget previous, double stepSize)
+    int GetDivisions(SystemTarget systemTarget, SystemTarget previous, CircularArc?[] arcs, double stepSize)
     {
         int divisions = 1;
 
@@ -236,7 +242,11 @@ class ProgramMotionPlanner
             var prevTarget = previous.ProgramTargets[target.Group];
 
             if (!target.IsJointMotion)
-                divisions = Max(divisions, GetDivisions(target.GetPrevPlane(prevTarget), target.Plane, stepSize));
+            {
+                divisions = Max(divisions, arcs[target.Group] is { } arc
+                    ? GetDivisions(arc, stepSize)
+                    : GetDivisions(target.GetPrevPlane(prevTarget), target.Plane, stepSize));
+            }
 
             // A stationary TCP can still have a moving base or a coupled robot/frame.
             var joints = _robotSystem.GetJoints(target.Group);
@@ -264,6 +274,65 @@ class ProgramMotionPlanner
 
     static int GetDivisions(Plane from, Plane to, double stepSize) =>
         Max(1, (int)Ceiling(Max(from.Origin.DistanceTo(to.Origin) / stepSize, RotationAngle(from, to) / AngularStep)));
+
+    static int GetDivisions(CircularArc arc, double stepSize) =>
+        Max(1, (int)Ceiling(Max(arc.Length / stepSize, arc.RotationAngle / AngularStep)));
+
+    // A circular motion is three consecutive targets: start, via and end. The motion to the start is linear.
+    // The arc is then simulated as two segments: start to via, then via to end.
+    CircularArc?[] CreateArcs(List<SystemTarget> systemTargets, int index)
+    {
+        var systemTarget = systemTargets[index];
+        var arcs = new CircularArc?[systemTarget.ProgramTargets.Count];
+
+        foreach (var target in systemTarget.ProgramTargets)
+        {
+            if (target.Target is not CartesianTarget { Motion: Motions.Circular, ArcPoint: ArcPoints.Via or ArcPoints.End } circular)
+                continue;
+
+            try
+            {
+                bool isVia = circular.ArcPoint == ArcPoints.Via;
+                int viaIndex = isVia ? index : index - 1;
+                var start = systemTargets[viaIndex - 1].ProgramTargets[target.Group];
+                var via = systemTargets[viaIndex].ProgramTargets[target.Group];
+                var end = systemTargets[viaIndex + 1].ProgramTargets[target.Group];
+                var arc = via.CreateArc(start, end, _robotSystem);
+
+                arcs[target.Group] = isVia
+                    ? arc.Section(0.0, arc.ViaParameter)
+                    : arc.Section(arc.ViaParameter, 1.0);
+            }
+            catch (ArgumentException exception)
+            {
+                _program.AddError(exception.Message, target.Index, target.Group);
+            }
+        }
+
+        return arcs;
+    }
+
+    // The start, via and end of a circular motion must be reached in the same robot configuration.
+    void CheckArcConfiguration(SystemTarget systemTarget, SystemTarget previous)
+    {
+        foreach (var target in systemTarget.ProgramTargets)
+        {
+            if (target.Target is not CartesianTarget { Motion: Motions.Circular, ArcPoint: ArcPoints.Via or ArcPoints.End })
+                continue;
+
+            var configuration = target.Kinematics.Configuration;
+            var previousConfiguration = previous.ProgramTargets[target.Group].Kinematics.Configuration;
+
+            if (configuration == previousConfiguration
+                || configuration.HasFlag(RobotConfigurations.Undefined)
+                || previousConfiguration.HasFlag(RobotConfigurations.Undefined))
+            {
+                continue;
+            }
+
+            _program.AddError("The start, via and end targets of a circular motion must have the same robot configuration.", target.Index, target.Group);
+        }
+    }
 
     void CheckConfigurationChange(SystemTarget from, SystemTarget to)
     {

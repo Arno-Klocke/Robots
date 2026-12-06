@@ -16,6 +16,7 @@ class DrlPostProcessor : IPostProcessor
 
         PostProcessorUtil.RejectExternalAxes(program, system, "Doosan");
         PostProcessorUtil.RejectProcessMotions(program, targets);
+        PostProcessorUtil.RejectCircularMotions(program, targets);
     }
 
     public List<List<List<string>>> GetCode(RobotSystem system, Program program)

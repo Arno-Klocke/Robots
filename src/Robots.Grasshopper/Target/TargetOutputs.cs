@@ -24,7 +24,9 @@ static class TargetOutputs
         Spec<ZoneParameter>("Zone", "Z", "Approximation zone in mm.", true, target => target.Zone, skipNull: true),
         Spec<CommandParameter>("Command", "C", "Robot command.", true, target => target.Command),
         Spec<FrameParameter>("Frame", "F", "Base frame.", true, target => target.Frame),
-        Spec<JointsParameter>("External", "E", "External axes, or a redundant-joint constraint when supported.", true, target => target.External)
+        Spec<JointsParameter>("External", "E", "External axes, or a redundant-joint constraint when supported.", true, target => target.External),
+        Spec<Param_String>("Arc Point", "A", "Role of the target in a circular motion: Start, Via or End.", true,
+            target => target is CartesianTarget { ArcPoint: { } arcPoint } ? arcPoint.ToString() : null, skipNull: true)
     ];
 
     internal static readonly ParamSpec[] ParamSpecs = [.. Specs.Select(spec => spec.Param)];

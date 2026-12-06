@@ -16,6 +16,7 @@ class URScriptPostProcessor : IPostProcessor
             throw new ArgumentException("The URScript post processor requires a UR robot system.", nameof(program));
 
         PostProcessorUtil.RejectExternalAxes(program, system, "UR");
+        PostProcessorUtil.RejectCircularMotions(program, targets);
 
         foreach (var target in targets)
         {

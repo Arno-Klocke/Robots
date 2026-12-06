@@ -39,6 +39,7 @@ public class ProgramTarget
     }
 
     internal bool IsJointTarget => Target is JointTarget;
+    internal bool IsCircular => Target is CartesianTarget { Motion: Motions.Circular };
 
     public KinematicSolution Kinematics
     {
@@ -151,7 +152,21 @@ public class ProgramTarget
         return plane;
     }
 
-    internal Target Lerp(ProgramTarget prevTarget, RobotSystem robot, double t, double start, double end)
+    /// <summary>
+    /// Creates the whole arc of a circular motion. Called on the via target, with the start and end targets of the same motion.
+    /// </summary>
+    internal CircularArc CreateArc(ProgramTarget start, ProgramTarget end, RobotSystem robot)
+    {
+        if (Target is not CartesianTarget { Motion: Motions.Circular, ArcPoint: ArcPoints.Via } via
+            || end.Target is not CartesianTarget { Motion: Motions.Circular, ArcPoint: ArcPoints.End } finish)
+        {
+            throw new InvalidOperationException($"Target {Index} is not the via target of a circular motion.");
+        }
+
+        return CircularArc.Create(GetPrevPlane(start), via.Plane, finish.Plane, (a, b, t) => robot.CartesianLerp(a, b, t, 0.0, 1.0));
+    }
+
+    internal Target Lerp(ProgramTarget prevTarget, RobotSystem robot, double t, double start, double end, CircularArc? arc = null)
     {
         int robotJointCount = robot.GetRobotJointCount(Group);
 
@@ -173,8 +188,10 @@ public class ProgramTarget
         }
         else
         {
-            Plane prevPlane = GetPrevPlane(prevTarget);
-            Plane plane = robot.CartesianLerp(prevPlane, Plane, t, start, end);
+            Plane plane = arc is null
+                ? robot.CartesianLerp(GetPrevPlane(prevTarget), Plane, t, start, end)
+                : arc.At((t - start) / (end - start));
+
             CartesianTarget target = new(plane, Target, motion: Motions.Linear, external: external);
 
             return target;

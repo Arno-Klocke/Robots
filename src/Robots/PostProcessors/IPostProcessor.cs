@@ -4,8 +4,11 @@ public interface IPostProcessor
 {
     CommandFormatter Commands => CommandFormatter.Empty;
 
-    void Validate(Program program, IReadOnlyList<ProgramTarget> targets) =>
+    void Validate(Program program, IReadOnlyList<ProgramTarget> targets)
+    {
         PostProcessorUtil.RejectProcessMotions(program, targets);
+        PostProcessorUtil.RejectCircularMotions(program, targets);
+    }
 
     List<List<List<string>>> GetCode(RobotSystem system, Program program);
 

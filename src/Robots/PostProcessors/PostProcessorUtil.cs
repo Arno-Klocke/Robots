@@ -72,6 +72,22 @@ static class PostProcessorUtil
         }
     }
 
+    public static void RejectCircularMotions(Program program, IReadOnlyList<ProgramTarget> targets)
+    {
+        string postProcessor = program.RobotSystem.PostProcessor.GetType().Name;
+
+        foreach (var target in targets)
+        {
+            if (target.Target is not CartesianTarget { Motion: Motions.Circular })
+                continue;
+
+            program.AddError(
+                $"Circular motion is not supported by {postProcessor}.",
+                target.Index,
+                target.Group);
+        }
+    }
+
     public static void AddDeclarations(List<string> code, Program program, string indent = "")
     {
         foreach (var declaration in Declarations(program))

@@ -17,7 +17,9 @@ static class TargetInputs
         Zone,
         Command,
         Frame,
-        External
+        External,
+        Via,
+        End
     }
 
     enum TargetKind { Cartesian, Joint }
@@ -34,10 +36,15 @@ static class TargetInputs
         ParamSpec.New<ZoneParameter>("Zone", "Z", "Approximation zone in mm.", true),
         ParamSpec.New<CommandParameter>("Command", "C", "Robot command.", true),
         ParamSpec.New<FrameParameter>("Frame", "F", "Base frame.", true),
-        ParamSpec.New<JointsParameter>("External", "E", "External axes, or a redundant-joint constraint when supported.", true)
+        ParamSpec.New<JointsParameter>("External", "E", "External axes, or a redundant-joint constraint when supported.", true),
+        ParamSpec.New<Param_Plane>("Via", "V", "Via plane of a circular motion, the second of its three planes. The arc goes from the target plane through this plane to the end plane.", true),
+        ParamSpec.New<Param_Plane>("End", "En", "End plane of a circular motion, the third of its three planes.", true)
     ];
 
-    internal static Target Read(IGH_DataAccess DA, GH_ComponentParamServer parameters, bool isCartesian)
+    /// <summary>
+    /// Reads the targets created by the component: a single target, or the three targets (start, via, end) of a circular motion.
+    /// </summary>
+    internal static Target[] Read(IGH_DataAccess DA, GH_ComponentParamServer parameters, bool isCartesian)
     {
         int targetIndex = InputIndex(Input.Target);
         Target? source = targetIndex == -1 ? null : DA.Get<Target>(targetIndex);
@@ -69,6 +76,23 @@ static class TargetInputs
 
             var motion = ReadMotion(DA, InputIndex(Input.Motion), sourceCartesian);
 
+            if (motion == Motions.Circular)
+            {
+                // The target plane is the start of the arc. The command only runs with the start target.
+                var via = ReadArcPlane(DA, InputIndex(Input.Via), "Via");
+                var end = ReadArcPlane(DA, InputIndex(Input.End), "End");
+
+                return
+                [
+                    new CartesianTarget(plane, configuration, motion, tool, speed, zone, command, frame, external, externalCustom, ArcPoints.Start),
+                    new CartesianTarget(via, configuration, motion, tool, speed, zone, null, frame, external, externalCustom, ArcPoints.Via),
+                    new CartesianTarget(end, configuration, motion, tool, speed, zone, null, frame, external, externalCustom, ArcPoints.End)
+                ];
+            }
+
+            if (InputIndex(Input.Via) != -1 || InputIndex(Input.End) != -1)
+                throw new InvalidOperationException("The Via and End inputs are only used by Circular motion. Set Motion to Circular or remove these inputs.");
+
             target = new CartesianTarget(plane, configuration, motion, tool, speed, zone, command, frame, external, externalCustom);
         }
         else
@@ -80,7 +104,7 @@ static class TargetInputs
             target = new JointTarget(joints, tool, speed, zone, command, frame, external, externalCustom);
         }
 
-        return target;
+        return [target];
 
         int InputIndex(Input input)
         {
@@ -118,6 +142,11 @@ static class TargetInputs
             (_, _, null) => isCartesian ? TargetKind.Cartesian : TargetKind.Joint,
             (_, _, { } unsupported) => throw new InvalidOperationException($"Target type '{unsupported.GetType().Name}' is invalid.")
         };
+
+    static Plane ReadArcPlane(IGH_DataAccess DA, int index, string name) =>
+        index == -1
+            ? throw new InvalidOperationException($"Circular motion requires a {name} plane. Add the {name} input from the component menu.")
+            : DA.Get<Plane>(index);
 
     static Motions ReadMotion(IGH_DataAccess DA, int motionIndex, CartesianTarget? source)
     {

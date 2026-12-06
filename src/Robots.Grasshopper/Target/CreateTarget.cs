@@ -22,7 +22,7 @@ public sealed class CreateTarget() : Component(
 
     protected override void RegisterOutputParams(GH_OutputParamManager pManager)
     {
-        _ = pManager.AddParameter(new TargetParameter(), "Target", "T", "Robot target.", GH_ParamAccess.item);
+        _ = pManager.AddParameter(new TargetParameter(), "Target", "T", "Robot target. A circular motion creates three targets: start, via and end.", GH_ParamAccess.list);
     }
 
     public override void AddedToDocument(GH_Document document)
@@ -35,7 +35,7 @@ public sealed class CreateTarget() : Component(
 
     protected override void SolveComponent(IGH_DataAccess DA)
     {
-        _ = DA.SetData(0, TargetInputs.Read(DA, Params, _isCartesian));
+        _ = DA.SetDataList(0, TargetInputs.Read(DA, Params, _isCartesian));
     }
 
     public override bool Write(GH_IWriter writer)
@@ -61,6 +61,8 @@ public sealed class CreateTarget() : Component(
         _ = Menu_AppendItem(menu, "Plane Input", Toggle(Input.Plane), _isCartesian, Has(Input.Plane));
         _ = Menu_AppendItem(menu, "Configuration Input", Toggle(Input.Configuration, AddConfigurationList), _isCartesian, Has(Input.Configuration));
         _ = Menu_AppendItem(menu, "Motion Input", Toggle(Input.Motion, AddMotionList), _isCartesian, Has(Input.Motion));
+        _ = Menu_AppendItem(menu, "Via Input (circular)", Toggle(Input.Via), _isCartesian, Has(Input.Via));
+        _ = Menu_AppendItem(menu, "End Input (circular)", Toggle(Input.End), _isCartesian, Has(Input.End));
         _ = Menu_AppendSeparator(menu);
 
         foreach (var input in new[] { Input.Tool, Input.Speed, Input.Zone, Input.Command, Input.Frame, Input.External })
@@ -74,6 +76,8 @@ public sealed class CreateTarget() : Component(
             Remove(Input.Plane);
             Remove(Input.Configuration);
             Remove(Input.Motion);
+            Remove(Input.Via);
+            Remove(Input.End);
             _ = Add(Input.Joints);
         }
         else

@@ -65,26 +65,30 @@ public class MechanicalGroup
 
     internal double DegreeToRadian(double degree, int i)
     {
-        return i < RobotJointCount
-            ? Robot.DegreeToRadian(degree, i)
-            : GetExternal(i).DegreeToRadian(degree, i);
+        if (i < RobotJointCount)
+            return Robot.DegreeToRadian(degree, i);
+
+        var (mechanism, joint) = GetExternal(i);
+        return mechanism.DegreeToRadian(degree, joint.Index);
     }
 
     internal double RadianToDegree(double radian, int i)
     {
-        return i < RobotJointCount
-            ? Robot.RadianToDegree(radian, i)
-            : GetExternal(i).RadianToDegree(radian, i);
+        if (i < RobotJointCount)
+            return Robot.RadianToDegree(radian, i);
+
+        var (mechanism, joint) = GetExternal(i);
+        return mechanism.RadianToDegree(radian, joint.Index);
     }
 
-    Mechanism GetExternal(int jointNumber)
+    (Mechanism Mechanism, Joint Joint) GetExternal(int jointNumber)
     {
         foreach (var external in Externals)
         {
             foreach (var joint in external.Joints)
             {
                 if (joint.Number == jointNumber)
-                    return external;
+                    return (external, joint);
             }
         }
 

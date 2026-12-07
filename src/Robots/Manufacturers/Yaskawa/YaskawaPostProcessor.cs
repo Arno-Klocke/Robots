@@ -6,7 +6,9 @@ namespace Robots;
 
 /// <summary>
 /// Generates Yaskawa INFORM (.JBI) jobs with every position stored in pulses.
-/// Supports MOVJ, MOVL and MOVC (three targets per arc: start, via, end) for a single robot, a single tool and no external axes.
+/// Supports MOVJ, MOVL and MOVC (three targets per arc: start, via, end) for a single robot and a single tool.
+/// A single positioner is supported as external axes: its pulses are written as EC positions on the station group (ST1 by default),
+/// joint motions write MOVJ with a +MOVJ on the station, and linear motions write SMOVL. Circular motions (SMOVC) are not supported with a positioner.
 /// </summary>
 sealed partial class YaskawaPostProcessor : IPostProcessor
 {
@@ -16,6 +18,18 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
     {
         // Circular motions are supported (MOVC), process motions are not.
         PostProcessorUtil.RejectProcessMotions(program, targets);
+
+        // A coordinated arc (SMOVC) is not implemented, so a circular motion cannot move a positioner.
+        if (program.RobotSystem is SystemYaskawa system && system.MechanicalGroups.Any(group => group.Externals.Length > 0))
+        {
+            foreach (var target in targets.Where(t => t.IsCircular))
+            {
+                program.AddError(
+                    "Circular motion with a positioner (SMOVC) is not supported by the Yaskawa post processor.",
+                    target.Index,
+                    target.Group);
+            }
+        }
     }
 
     public List<List<List<string>>> GetCode(RobotSystem system, Program program)
@@ -29,17 +43,26 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
 
     public void Save(IProgram program, string folder) => YaskawaProgramFile.Save(program, folder);
 
-    // Controller speed units: MOVL and MOVC use cm/min, the plugin uses mm/s.
-    const double MmPerSecondToCmPerMinute = 6.0;
+    // Group that holds the external axes when the XML names none.
+    const string DefaultStationGroup = "ST1";
+
+    // VJ written on the +MOVJ of the station group, in percent.
+    const string StationJointSpeed = "100.00";
 
     [GeneratedRegex(@"_(\d+)$")]
     private static partial Regex ToolNumberSuffix();
+
+    [GeneratedRegex(@"^ST[1-9]\d?$")]
+    private static partial Regex StationGroupName();
 
     class PostInstance
     {
         readonly SystemYaskawa _system;
         readonly Program _program;
         readonly List<int[]> _positions = [];
+        readonly List<int[]> _externalPositions = [];
+        readonly Positioner? _station;
+        string _stationGroup = DefaultStationGroup;
         readonly List<string> _instructions = [];
 
         public List<List<List<string>>> Code { get; }
@@ -50,7 +73,7 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
             _program = program;
 
             PostProcessorUtil.RejectMultiRobot(program, system, "Yaskawa");
-            PostProcessorUtil.RejectExternalAxes(program, system, "Yaskawa");
+            _station = FindStation();
             PostProcessorUtil.RejectMultiFile(program, "Yaskawa");
             PostProcessorUtil.RejectDeclarations(program, "Yaskawa");
 
@@ -75,14 +98,42 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
             Code = [[Job(tool)]];
         }
 
+        // The only external mechanism accepted is one positioner that does not move the robot.
+        Positioner? FindStation()
+        {
+            var externals = _system.MechanicalGroups[0].Externals;
+
+            if (externals.Length == 0)
+                return null;
+
+            if (externals is not [Positioner { MovesRobot: false } station])
+            {
+                _program.AddError("Yaskawa programs support a single positioner as external axes. Tracks, custom mechanisms and several external mechanisms are not supported.");
+                return null;
+            }
+
+            string group = station.ControllerGroup ?? DefaultStationGroup;
+
+            if (!StationGroupName().IsMatch(group))
+            {
+                _program.AddError($"Controller group '{group}' of the positioner is invalid. Use a station group name such as ST1 or ST2.");
+                return null;
+            }
+
+            _stationGroup = group;
+            return station;
+        }
+
         List<string> Job(int tool)
         {
+            int externalCount = _station is null ? 0 : _positions.Count;
+
             List<string> code =
             [
                 "/JOB",
                 $"//NAME {_program.Name}",
                 "//POS",
-                $"///NPOS {_positions.Count},0,0,0,0,0",
+                $"///NPOS {_positions.Count},0,{externalCount},0,0,0",
                 $"///TOOL {tool}",
                 "///POSTYPE PULSE",
                 "///PULSE"
@@ -91,16 +142,25 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
             for (int i = 0; i < _positions.Count; i++)
                 code.Add($"{Reference(i)}={string.Join(",", _positions[i])}");
 
+            for (int i = 0; i < _externalPositions.Count; i++)
+                code.Add($"{ExternalReference(i)}={string.Join(",", _externalPositions[i])}");
+
             code.Add("//INST");
             code.Add($"///DATE {DateTime.Now:yyyy/MM/dd HH:mm}");
             code.Add("///ATTR SC,RW");
             code.Add("///GROUP1 RB1");
+
+            if (_station is not null)
+                code.Add($"///GROUP2 {_stationGroup}");
+
             code.Add("NOP");
 
             PostProcessorUtil.AddInitCommands(code, _program);
             code.AddRange(_instructions);
 
+            // The controller expects a line break after END, like the jobs it exports itself.
             code.Add("END");
+            code.Add(string.Empty);
             return code;
         }
 
@@ -116,9 +176,17 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
                 var programTarget = _program.Targets[j].ProgramTargets[0];
                 var target = programTarget.Target;
 
-                PostProcessorUtil.AddTargetCommands(_instructions, _program, programTarget, true);
+                PostProcessorUtil.AddTargetCommands(_instructions, _program, programTarget, true, WithoutLineComment);
 
                 int position = AddPosition(Pulses(programTarget));
+
+                if (_station is not null)
+                    _externalPositions.Add(ExternalPulses(programTarget));
+
+                // The station moves with the robot: it is written on the same line, joint interpolated.
+                string station = _station is null ? "" : $"  +MOVJ {ExternalReference(position)} VJ={StationJointSpeed}";
+                string comment = LineComment(programTarget);
+                string ratios = AccelerationRatios(programTarget);
 
                 // On an arc, only the end point carries the PL.
                 string pl = target is CartesianTarget { Motion: Motions.Circular, ArcPoint: not ArcPoints.End }
@@ -127,13 +195,15 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
 
                 if (programTarget.IsCircular)
                 {
-                    _instructions.Add($"MOVC {Reference(position)} {LinearSpeed(target)}{pl}");
+                    _instructions.Add($"MOVC {Reference(position)} {LinearSpeed(target)}{pl}{ratios}{station}{comment}");
                 }
                 else
                 {
+                    string linear = _station is null ? "MOVL" : "SMOVL";
+
                     _instructions.Add(programTarget.IsJointMotion
-                        ? $"MOVJ {Reference(position)} {JointSpeed(programTarget)}{pl}"
-                        : $"MOVL {Reference(position)} {LinearSpeed(target)}{pl}");
+                        ? $"MOVJ {Reference(position)} {JointSpeed(programTarget)}{pl}{ratios}{station}{comment}"
+                        : $"{linear} {Reference(position)} {LinearSpeed(target)}{pl}{ratios}{station}{comment}");
                 }
 
                 // Commands that run after the start of an arc are written after its end, not between the MOVC lines.
@@ -143,11 +213,11 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
                     continue;
                 }
 
-                PostProcessorUtil.AddTargetCommands(_instructions, _program, programTarget, false);
+                PostProcessorUtil.AddTargetCommands(_instructions, _program, programTarget, false, WithoutLineComment);
 
                 if (target is CartesianTarget { Motion: Motions.Circular, ArcPoint: ArcPoints.End } && arcStart is not null)
                 {
-                    PostProcessorUtil.AddTargetCommands(_instructions, _program, arcStart, false);
+                    PostProcessorUtil.AddTargetCommands(_instructions, _program, arcStart, false, WithoutLineComment);
                     arcStart = null;
                 }
             }
@@ -161,6 +231,28 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
 
         static string Reference(int index) => $"C{index:00000}";
 
+        static string ExternalReference(int index) => $"E{Reference(index)}";
+
+        static bool IsLineComment(string code) => code.TrimStart().StartsWith("//", StringComparison.Ordinal);
+
+        // Line comments are written at the end of the motion line, not as lines of their own.
+        static string WithoutLineComment(string code) => IsLineComment(code) ? "" : code;
+
+        // A custom command whose Yaskawa text starts with // is written at the end of the motion line of its target.
+        // Several comments on one target are joined with a space under a single //.
+        string LineComment(ProgramTarget programTarget)
+        {
+            var texts = programTarget.Commands
+                .OfType<Robots.Commands.Custom>()
+                .Select(custom => custom.TryGetCommand(_system.Manufacturer, out string code) ? code : "")
+                .Where(IsLineComment)
+                .Select(code => CommandText.OneLine(code.TrimStart()[2..]).Trim())
+                .Where(text => text.Length > 0)
+                .ToList();
+
+            return texts.Count == 0 ? "" : $" //{string.Join(" ", texts)}";
+        }
+
         int[] Pulses(ProgramTarget programTarget)
         {
             double[] joints = programTarget.Target is JointTarget jointTarget
@@ -168,6 +260,33 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
                 : programTarget.Kinematics.Joints;
 
             return ToPulses(joints);
+        }
+
+        // External axis values of the target are in solver radians. They are written in controller pulses, like the robot joints.
+        int[] ExternalPulses(ProgramTarget programTarget)
+        {
+            var group = _system.MechanicalGroups[0];
+            var joints = programTarget.Kinematics.Joints;
+            int externalCount = group.ExternalJointCount;
+
+            if (joints.Length != group.RobotJointCount + externalCount)
+            {
+                throw new InvalidOperationException(
+                    $"Target {programTarget.Index} has {joints.Length - group.RobotJointCount} external axis value(s), but {externalCount} are required.");
+            }
+
+            // The kinematics hold the external axis values the simulation moves through (continuous from target to target),
+            // not the raw values of the target, which can differ by whole turns.
+            var pulses = new int[externalCount];
+
+            for (int i = 0; i < externalCount; i++)
+            {
+                int number = group.RobotJointCount + i;
+                double degrees = _system.RadianToDegree(joints[number], number);
+                pulses[i] = _system.DegreeToPulse(degrees, number);
+            }
+
+            return pulses;
         }
 
         int[] ToPulses(double[] joints)
@@ -184,10 +303,15 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
             return pulses;
         }
 
-        // MOVJ: VJ is a percentage of the nominal joint speed. The translation speed value of the target is used directly as that percentage.
+        // MOVJ: VJ is a percentage of the nominal joint speed. The axis speed of the target is that percentage.
+        // Without an axis speed, the translation speed value of the target is used directly as the percentage.
         string JointSpeed(ProgramTarget programTarget)
         {
             var speed = programTarget.Target.Speed;
+
+            if (speed.AxisSpeed is { } axisSpeed)
+                return $"VJ={axisSpeed:0.00}";
+
             double percent = speed.TranslationSpeed;
 
             if (speed.Equals(Speed.Default))
@@ -244,9 +368,37 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
             return $" PL={level}";
         }
 
-        // MOVL and MOVC: V is in cm/min, the target speed is in mm/s.
+        // ACC and DEC are the acceleration and deceleration ratios of the controller, in percent.
+        // They are written after PL, on every motion line. The controller takes whole numbers.
+        string AccelerationRatios(ProgramTarget programTarget)
+        {
+            var speed = programTarget.Target.Speed;
+            return Ratio("ACC", speed.AccelRatio, programTarget) + Ratio("DEC", speed.DecelRatio, programTarget);
+        }
+
+        string Ratio(string tag, double? percent, ProgramTarget programTarget)
+        {
+            if (percent is not { } value)
+                return "";
+
+            int level = (int)Round(value);
+
+            if (Abs(value - level) > 1e-6)
+            {
+                _program.AddError(
+                    $"{tag}={value:0.###} cannot be written. The Yaskawa ratio must be a whole number from 20 to 100.",
+                    programTarget.Index,
+                    programTarget.Group);
+
+                return "";
+            }
+
+            return $" {tag}={level}";
+        }
+
+        // MOVL and MOVC: the job file stores V in mm/s, like the target speed. The pendant shows it in cm/min (x6).
         static string LinearSpeed(Target target) =>
-            $"V={target.Speed.TranslationSpeed * MmPerSecondToCmPerMinute:0.0}";
+            $"V={target.Speed.TranslationSpeed:0.0}";
 
         // Yaskawa tools live in the controller: use the tool number, or the trailing number of its name (for example PINCE_ZIMMER_8).
         int ToolNumber()

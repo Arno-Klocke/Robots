@@ -16,6 +16,9 @@ public abstract class Mechanism
     public Mesh DisplayMesh { get; }
     public string Model { get; }
 
+    /// <summary>Controller group name of the mechanism (for example ST1 or ST2 for a Yaskawa positioner). Null when the XML does not name one.</summary>
+    public string? ControllerGroup { get; internal set; }
+
     internal MechanismKinematics Solver { get => field ??= CreateSolver(); set; }
 
     internal Mechanism(string model, Manufacturers manufacturer, double payload, MechanismBase mechanismBase, Joint[] joints, bool movesRobot)

@@ -46,7 +46,7 @@ class FrankyPostProcessorTests
         var exception = Assert.Throws<ArgumentException>(() =>
             TestRobots.PostProcessorRobot(Manufacturers.FrankaEmika, 7, "UnknownPostProcessor"));
 
-        Assert.That(exception!.Message, Is.EqualTo("Post processor 'UnknownPostProcessor' was not found in the Robots assembly."));
+        Assert.That(exception!.Message, Does.StartWith("Post processor 'UnknownPostProcessor' was not found in the Robots assembly."));
     }
 
     [Test]
@@ -69,7 +69,7 @@ class FrankyPostProcessorTests
         var exception = Assert.Throws<ArgumentException>(() =>
             TestRobots.PostProcessorRobot(Manufacturers.FrankaEmika, 7, nameof(SystemFranka)));
 
-        Assert.That(exception!.Message, Is.EqualTo("Post processor 'SystemFranka' must be a concrete IPostProcessor implementation."));
+        Assert.That(exception!.Message, Does.StartWith("Post processor 'SystemFranka' must be a concrete IPostProcessor implementation."));
     }
 
     [Test]

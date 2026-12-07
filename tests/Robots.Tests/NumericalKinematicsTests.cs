@@ -33,7 +33,7 @@ public class NumericalKinematicsTests
     {
         var exception = Assert.Throws<ArgumentException>(() => AbbWithSolver(solver));
 
-        Assert.That(exception!.Message, Is.EqualTo(message));
+        Assert.That(exception!.Message, Does.StartWith(message));
     }
 
     [Test]

@@ -40,29 +40,6 @@ public class RobotYaskawa : RobotArm
         return joint.ControllerSign * (radian.ToDegrees() + joint.ControllerOffset);
     }
 
-    /// <summary>
-    /// Converts controller (pendant) degrees to encoder pulses, using the pulsesPerDegree defined in the robot XML.
-    /// </summary>
-    public int DegreeToPulse(double degree, int i)
-    {
-        double pulses = PulsesPerDegree(i) * CheckFinite(degree, nameof(degree));
-        return checked((int)Round(pulses, MidpointRounding.AwayFromZero));
-    }
-
-    /// <summary>
-    /// Converts encoder pulses to controller (pendant) degrees, using the pulsesPerDegree defined in the robot XML.
-    /// </summary>
-    public double PulseToDegree(double pulse, int i) => CheckFinite(pulse, nameof(pulse)) / PulsesPerDegree(i);
-
-    double PulsesPerDegree(int i)
-    {
-        if (i < 0 || i >= Joints.Length)
-            throw new ArgumentOutOfRangeException(nameof(i), i, $"Joint index is outside the {Joints.Length} joints of '{Model}'.");
-
-        return Joints[i].PulsesPerDegree
-            ?? throw new InvalidOperationException($"Joint {i + 1} of '{Model}' has no pulsesPerDegree in the robot XML.");
-    }
-
     protected override double[] DefaultAlpha => [HalfPI, 0, HalfPI, -HalfPI, HalfPI, 0];
     protected override double[] DefaultTheta => [0, 0, 0, 0, 0, 0];
     protected override int[] DefaultSign => [1, 1, 1, 1, 1, 1];
@@ -75,10 +52,33 @@ public class SystemYaskawa : IndustrialSystem
 
     public override Manufacturers Manufacturer => Manufacturers.Yaskawa;
 
-    public int DegreeToPulse(double degree, int i, int group = 0) => Robot(group).DegreeToPulse(degree, i);
-    public double PulseToDegree(double pulse, int i, int group = 0) => Robot(group).PulseToDegree(pulse, i);
+    /// <summary>
+    /// Converts controller (pendant) degrees to encoder pulses, using the pulsesPerDegree defined in the robot XML.
+    /// The joint index spans the whole mechanical group: the robot joints, then the external axes.
+    /// </summary>
+    public int DegreeToPulse(double degree, int i, int group = 0)
+    {
+        double pulses = PulsesPerDegree(i, group) * CheckFinite(degree, nameof(degree));
+        return checked((int)Round(pulses, MidpointRounding.AwayFromZero));
+    }
 
-    RobotYaskawa Robot(int group) => (RobotYaskawa)MechanicalGroups[group].Robot;
+    /// <summary>
+    /// Converts encoder pulses to controller (pendant) degrees, using the pulsesPerDegree defined in the robot XML.
+    /// The joint index spans the whole mechanical group: the robot joints, then the external axes.
+    /// </summary>
+    public double PulseToDegree(double pulse, int i, int group = 0) => CheckFinite(pulse, nameof(pulse)) / PulsesPerDegree(i, group);
+
+    double PulsesPerDegree(int i, int group)
+    {
+        var joints = MechanicalGroups[group].Joints;
+
+        if (i < 0 || i >= joints.Length)
+            throw new ArgumentOutOfRangeException(nameof(i), i, $"Joint index is outside the {joints.Length} joints of mechanical group {group}.");
+
+        return joints[i].PulsesPerDegree
+            ?? throw new InvalidOperationException($"Joint {i + 1} of mechanical group {group} has no pulsesPerDegree in the robot XML.");
+    }
+
     protected override IPostProcessor GetDefaultPostprocessor() => new YaskawaPostProcessor();
 
     public override double[] PlaneToNumbers(Plane plane) => GeometryUtil.PlaneToEulerZYXDegrees(plane);

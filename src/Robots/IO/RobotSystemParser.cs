@@ -83,13 +83,22 @@ static class RobotSystemParser
 
         var baseType = typeof(T);
         var type = baseType.Assembly.GetType($"{baseType.Namespace}.{name}")
-            ?? throw new ArgumentException($"{description} '{name}' was not found in the Robots assembly.");
+            ?? throw new ArgumentException($"{description} '{name}' was not found in the Robots assembly. Valid names: {ValidNames(baseType)}.");
 
-        if (!type.IsClass || type.IsAbstract || type.ContainsGenericParameters || !baseType.IsAssignableFrom(type))
-            throw new ArgumentException($"{description} '{name}' must be a concrete {baseType.Name} implementation.");
+        if (!IsConcrete(type, baseType))
+            throw new ArgumentException($"{description} '{name}' must be a concrete {baseType.Name} implementation. Valid names: {ValidNames(baseType)}.");
 
         return type;
     }
+
+    static bool IsConcrete(Type type, Type baseType) =>
+        type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters && baseType.IsAssignableFrom(type);
+
+    static string ValidNames(Type baseType) =>
+        string.Join(", ", baseType.Assembly.GetTypes()
+            .Where(type => IsConcrete(type, baseType))
+            .Select(type => type.Name)
+            .OrderBy(name => name, StringComparer.Ordinal));
 
     static MechanicalGroup CreateMechanicalGroup(XElement element, File3dm? meshDoc)
     {
@@ -195,6 +204,13 @@ static class RobotSystemParser
             "Custom" => new Custom(model, manufacturer, payload, mechanismBase, joints, movesRobot),
             _ => throw new ArgumentException($"Unknown mechanism type '{element.Name}'.")
         };
+
+        string? controllerGroup = element.GetStringOrDefault("controllerGroup");
+
+        if (controllerGroup is not null && result is not Positioner)
+            throw new ArgumentException("The controllerGroup attribute is valid only for positioners.");
+
+        result.ControllerGroup = controllerGroup;
 
         if (solverType is not null)
         {

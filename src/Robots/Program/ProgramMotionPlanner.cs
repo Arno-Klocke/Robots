@@ -982,14 +982,19 @@ class ProgramMotionPlanner
         return new(delta.Time, axis.Time, leadingJoint, speedType);
     }
 
-    static JointSpeed GetAxisSpeed(ProgramTarget target, ProgramTarget prevTarget, IReadOnlyList<Joint> joints)
+    JointSpeed GetAxisSpeed(ProgramTarget target, ProgramTarget prevTarget, IReadOnlyList<Joint> joints)
     {
         double deltaTime = 0;
         int leadingJoint = -1;
 
+        // The axis speed percentage applies to the axes of the robot only. External axes keep their own limits.
+        int robotJointCount = _robotSystem.GetRobotJointCount(target.Group);
+        double robotScale = target.Target.Speed.AxisSpeed is { } percent ? percent / 100.0 : 1.0;
+
         for (int i = 0; i < target.Kinematics.Joints.Length; i++)
         {
-            double currentTime = Abs(target.Kinematics.Joints[i] - prevTarget.Kinematics.Joints[i]) / joints[i].MaxSpeed;
+            double maxSpeed = i < robotJointCount ? joints[i].MaxSpeed * robotScale : joints[i].MaxSpeed;
+            double currentTime = Abs(target.Kinematics.Joints[i] - prevTarget.Kinematics.Joints[i]) / maxSpeed;
 
             if (currentTime > deltaTime)
             {

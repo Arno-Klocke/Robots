@@ -23,6 +23,21 @@ public class Positioner : Mechanism
 
     private protected override MechanismKinematics CreateSolver() => new PositionerKinematics(this);
 
-    public override double DegreeToRadian(double degree, int i) => degree * (PI / 180);
-    public override double RadianToDegree(double radian, int i) => radian * (180 / PI);
+    // Controller degrees = ControllerSign * (solver degrees + ControllerOffset). The XML defaults (+1, 0) leave other manufacturers unchanged.
+    public override double DegreeToRadian(double degree, int i)
+    {
+        var joint = Joints[i];
+        return (joint.ControllerSign * degree - joint.ControllerOffset) * (PI / 180);
+    }
+
+    public override double RadianToDegree(double radian, int i)
+    {
+        var joint = Joints[i];
+        double degree = radian * (180 / PI);
+
+        // Adding a zero offset would turn -0 into +0.
+        return joint.ControllerOffset == 0
+            ? joint.ControllerSign * degree
+            : joint.ControllerSign * (degree + joint.ControllerOffset);
+    }
 }

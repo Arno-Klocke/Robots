@@ -15,7 +15,10 @@ public class GH_Speed() : Goo<Speed, GH_Speed>("Speed", Speed.Default)
         double TranslationAccel,
         double AxisAccel,
         double Time,
-        string? Name)
+        string? Name,
+        double? AxisSpeed = null,
+        double? AccelRatio = null,
+        double? DecelRatio = null)
     {
         internal static SpeedData From(Speed speed) =>
             new(
@@ -26,10 +29,13 @@ public class GH_Speed() : Goo<Speed, GH_Speed>("Speed", Speed.Default)
                 speed.TranslationAccel,
                 speed.AxisAccel,
                 speed.Time,
-                speed.HasName ? speed.Name : null);
+                speed.HasName ? speed.Name : null,
+                speed.AxisSpeed,
+                speed.AccelRatio,
+                speed.DecelRatio);
 
         internal Speed ToSpeed() =>
-            new(TranslationSpeed, RotationSpeed, TranslationExternal, RotationExternal, Name, TranslationAccel, AxisAccel, Time);
+            new(TranslationSpeed, RotationSpeed, TranslationExternal, RotationExternal, Name, TranslationAccel, AxisAccel, Time, AxisSpeed, AccelRatio, DecelRatio);
     }
 
     public override bool CastFrom(object source)

@@ -26,8 +26,8 @@ public class RobotYaskawa : RobotArm
 
     private protected override NonSphericalWristKinematics CreateSolver() => new(this);
 
-    // Controller (pendant) degrees = ControllerSign * (solver degrees + ControllerOffset), per joint, defined in the XML.
-    // The pulses-per-degree scale is applied afterwards, on the controller degrees (see Joint.PulsesPerDegree).
+    // Controller (pendant, Joint frame) degrees = ControllerSign * (solver degrees + ControllerOffset), per joint, defined in the XML.
+    // The pulses are derived afterwards from the controller degrees (see SystemYaskawa.DegreeToPulse).
     public override double DegreeToRadian(double degree, int i)
     {
         var joint = Joints[i];
@@ -53,30 +53,44 @@ public class SystemYaskawa : IndustrialSystem
     public override Manufacturers Manufacturer => Manufacturers.Yaskawa;
 
     /// <summary>
-    /// Converts controller (pendant) degrees to encoder pulses, using the pulsesPerDegree defined in the robot XML.
+    /// Converts controller (pendant, Joint frame) degrees to encoder pulses, using the pulsesPerDegree, pulseSign and pulseOffset
+    /// defined in the robot XML: pulses = pulsesPerDegree * (pulseSign * degrees + pulseOffset).
     /// The joint index spans the whole mechanical group: the robot joints, then the external axes.
     /// </summary>
     public int DegreeToPulse(double degree, int i, int group = 0)
     {
-        double pulses = PulsesPerDegree(i, group) * CheckFinite(degree, nameof(degree));
+        var joint = PulseJoint(i, group);
+        double pulses = joint.PulsesPerDegree!.Value * (joint.PulseSign * CheckFinite(degree, nameof(degree)) + joint.PulseOffset);
         return checked((int)Round(pulses, MidpointRounding.AwayFromZero));
     }
 
     /// <summary>
-    /// Converts encoder pulses to controller (pendant) degrees, using the pulsesPerDegree defined in the robot XML.
+    /// Converts encoder pulses to controller (pendant, Joint frame) degrees, using the pulsesPerDegree, pulseSign and pulseOffset
+    /// defined in the robot XML. Inverse of <see cref="DegreeToPulse"/>.
     /// The joint index spans the whole mechanical group: the robot joints, then the external axes.
     /// </summary>
-    public double PulseToDegree(double pulse, int i, int group = 0) => CheckFinite(pulse, nameof(pulse)) / PulsesPerDegree(i, group);
+    public double PulseToDegree(double pulse, int i, int group = 0)
+    {
+        var joint = PulseJoint(i, group);
+        double degree = joint.PulseSign * (CheckFinite(pulse, nameof(pulse)) / joint.PulsesPerDegree!.Value - joint.PulseOffset);
 
-    double PulsesPerDegree(int i, int group)
+        // Avoids returning -0.
+        return degree == 0 ? 0 : degree;
+    }
+
+    Joint PulseJoint(int i, int group)
     {
         var joints = MechanicalGroups[group].Joints;
 
         if (i < 0 || i >= joints.Length)
             throw new ArgumentOutOfRangeException(nameof(i), i, $"Joint index is outside the {joints.Length} joints of mechanical group {group}.");
 
-        return joints[i].PulsesPerDegree
-            ?? throw new InvalidOperationException($"Joint {i + 1} of mechanical group {group} has no pulsesPerDegree in the robot XML.");
+        var joint = joints[i];
+
+        if (joint.PulsesPerDegree is null)
+            throw new InvalidOperationException($"Joint {i + 1} of mechanical group {group} has no pulsesPerDegree in the robot XML.");
+
+        return joint;
     }
 
     protected override IPostProcessor GetDefaultPostprocessor() => new YaskawaPostProcessor();

@@ -19,6 +19,15 @@ public class Positioner : Mechanism
             Joints[0].Plane = new(new(0, 0, Joints[0].D), Vector3d.XAxis, Vector3d.ZAxis);
             Joints[1].Plane = new(new(0, Joints[1].A, Joints[0].D + Joints[1].D), Vector3d.XAxis, Vector3d.YAxis);
         }
+
+        // θ turns the plane of the joint around its own axis. The joint plane is the reference frame of the mechanism flange,
+        // so θ changes where X points when the joint is at zero, without moving the joint meshes.
+        foreach (var joint in Joints.Where(joint => joint.Theta != 0))
+        {
+            var plane = joint.Plane;
+            _ = plane.Rotate(joint.Theta, plane.Normal, plane.Origin);
+            joint.Plane = plane;
+        }
     }
 
     private protected override MechanismKinematics CreateSolver() => new PositionerKinematics(this);

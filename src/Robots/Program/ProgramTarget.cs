@@ -153,7 +153,8 @@ public class ProgramTarget
     }
 
     /// <summary>
-    /// Creates the whole arc of a circular motion. Called on the via target, with the start and end targets of the same motion.
+    /// Creates the whole arc of a circular motion. Called on the via target, with the target before it (the start of the arc)
+    /// and the end target of the same motion.
     /// </summary>
     internal CircularArc CreateArc(ProgramTarget start, ProgramTarget end, RobotSystem robot)
     {

@@ -6,9 +6,9 @@ namespace Robots;
 
 /// <summary>
 /// Generates Yaskawa INFORM (.JBI) jobs with every position stored in pulses.
-/// Supports MOVJ, MOVL and MOVC (three targets per arc: start, via, end) for a single robot and a single tool.
+/// Supports MOVJ, MOVL and MOVC (two targets per arc: via, end; the start is the target before the via) for a single robot and a single tool.
 /// A single positioner is supported as external axes: its pulses are written as EC positions on the station group (ST1 by default),
-/// joint motions write MOVJ with a +MOVJ on the station, and linear motions write SMOVL. Circular motions (SMOVC) are not supported with a positioner.
+/// joint motions write MOVJ with a +MOVJ on the station, and linear motions write SMOVL. Circular motions write SMOVC with a +MOVJ on the station (no VJ).
 /// </summary>
 sealed partial class YaskawaPostProcessor : IPostProcessor
 {
@@ -19,17 +19,6 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
         // Circular motions are supported (MOVC), process motions are not.
         PostProcessorUtil.RejectProcessMotions(program, targets);
 
-        // A coordinated arc (SMOVC) is not implemented, so a circular motion cannot move a positioner.
-        if (program.RobotSystem is SystemYaskawa system && system.MechanicalGroups.Any(group => group.Externals.Length > 0))
-        {
-            foreach (var target in targets.Where(t => t.IsCircular))
-            {
-                program.AddError(
-                    "Circular motion with a positioner (SMOVC) is not supported by the Yaskawa post processor.",
-                    target.Index,
-                    target.Group);
-            }
-        }
     }
 
     public List<List<List<string>>> GetCode(RobotSystem system, Program program)
@@ -164,12 +153,20 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
             return code;
         }
 
-        // A circular motion is three consecutive targets (start, via, end), written as three MOVC lines.
-        // The controller moves linearly to the first MOVC point before it starts the arc.
-        // Every point has its own position, even when two points are identical.
+        // A circular motion is two consecutive targets (via, end). The arc starts at the target before the via.
+        // It is written as circular lines: MOVC, or SMOVC with a positioner (the station position is on the same line, +MOVJ without VJ).
+        // The controller moves linearly to the first circular point before it starts the arc, so the start is written again as the first circular line.
+        // The controller reads consecutive circular lines as chained arcs: the second arc starts at the end of the first.
+        // So an arc that follows another arc with no other line in between does not write its start again: the lines are
+        // start, via and end for the first arc, then via and end for each chained arc (3, 5, 7... lines).
+        // A line written between two arcs (a command) cuts the chain: the second arc then writes its own start (3 lines).
+        // A series of consecutive circular lines must hold an odd number of lines, at least 3, otherwise the job is refused.
         void BuildMotions()
         {
-            ProgramTarget? arcStart = null;
+            ProgramTarget? arcVia = null;
+            int circularLines = 0;
+            int seriesTarget = 0;
+            int lastCircularCount = -1;
 
             for (int j = 0; j < _program.Targets.Count; j++)
             {
@@ -178,27 +175,47 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
 
                 PostProcessorUtil.AddTargetCommands(_instructions, _program, programTarget, true, WithoutLineComment);
 
-                int position = AddPosition(Pulses(programTarget));
+                bool isVia = target is CartesianTarget { Motion: Motions.Circular, ArcPoint: ArcPoints.Via };
+                bool isEnd = target is CartesianTarget { Motion: Motions.Circular, ArcPoint: ArcPoints.End };
 
-                if (_station is not null)
-                    _externalPositions.Add(ExternalPulses(programTarget));
+                // The series goes on only if no line was written since the last circular line.
+                bool chained = (isVia || isEnd) && circularLines > 0 && _instructions.Count == lastCircularCount;
 
-                // The station moves with the robot: it is written on the same line, joint interpolated.
-                string station = _station is null ? "" : $"  +MOVJ {ExternalReference(position)} VJ={StationJointSpeed}";
+                if (!chained)
+                    CloseSeries();
+
                 string comment = LineComment(programTarget);
                 string ratios = AccelerationRatios(programTarget);
 
                 // On an arc, only the end point carries the PL.
-                string pl = target is CartesianTarget { Motion: Motions.Circular, ArcPoint: not ArcPoints.End }
-                    ? ""
-                    : PrecisionLevel(programTarget, isLast: j == _program.Targets.Count - 1);
+                string pl = isVia ? "" : PrecisionLevel(programTarget, isLast: j == _program.Targets.Count - 1);
+                int[] pulses = Pulses(programTarget);
+                int[]? stationPulses = _station is null ? null : ExternalPulses(programTarget);
 
-                if (programTarget.IsCircular)
+                if (isVia && !chained)
                 {
-                    _instructions.Add($"MOVC {Reference(position)} {LinearSpeed(target)}{pl}{ratios}{station}{comment}");
+                    if (j == 0)
+                        throw new InvalidOperationException("The first target cannot be the via of a circular motion.");
+
+                    // The start of the arc is the target before the via, with the speed of the arc.
+                    var start = _program.Targets[j - 1].ProgramTargets[0];
+                    int[]? startStation = _station is null ? null : ExternalPulses(start);
+                    AddCircularLine(Pulses(start), startStation, target, "", ratios, "", programTarget.Index);
+                }
+
+                if (isVia || isEnd)
+                {
+                    AddCircularLine(pulses, stationPulses, target, pl, ratios, comment, programTarget.Index);
                 }
                 else
                 {
+                    int position = AddPosition(pulses);
+
+                    if (stationPulses is not null)
+                        _externalPositions.Add(stationPulses);
+
+                    // The station moves with the robot: it is written on the same line, joint interpolated.
+                    string station = _station is null ? "" : $"  +MOVJ {ExternalReference(position)} VJ={StationJointSpeed}";
                     string linear = _station is null ? "MOVL" : "SMOVL";
 
                     _instructions.Add(programTarget.IsJointMotion
@@ -206,20 +223,56 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
                         : $"{linear} {Reference(position)} {LinearSpeed(target)}{pl}{ratios}{station}{comment}");
                 }
 
-                // Commands that run after the start of an arc are written after its end, not between the MOVC lines.
-                if (target is CartesianTarget { Motion: Motions.Circular, ArcPoint: ArcPoints.Start })
+                // Commands that run after the via are written after the end of the arc, not between the circular lines.
+                if (isVia)
                 {
-                    arcStart = programTarget;
+                    arcVia = programTarget;
                     continue;
                 }
 
+                // The line count is kept right after each circular line, so the commands written here cut the chain.
                 PostProcessorUtil.AddTargetCommands(_instructions, _program, programTarget, false, WithoutLineComment);
 
-                if (target is CartesianTarget { Motion: Motions.Circular, ArcPoint: ArcPoints.End } && arcStart is not null)
+                if (isEnd && arcVia is not null)
                 {
-                    PostProcessorUtil.AddTargetCommands(_instructions, _program, arcStart, false, WithoutLineComment);
-                    arcStart = null;
+                    PostProcessorUtil.AddTargetCommands(_instructions, _program, arcVia, false, WithoutLineComment);
+                    arcVia = null;
                 }
+            }
+
+            CloseSeries();
+
+            void AddCircularLine(int[] pulses, int[]? stationPulses, Target speedTarget, string pl, string ratios, string comment, int index)
+            {
+                int position = AddPosition(pulses);
+
+                if (stationPulses is not null)
+                    _externalPositions.Add(stationPulses);
+
+                // On a circular motion the station has no VJ.
+                string station = _station is null ? "" : $"  +MOVJ {ExternalReference(position)}";
+                string circle = _station is null ? "MOVC" : "SMOVC";
+
+                _instructions.Add($"{circle} {Reference(position)} {LinearSpeed(speedTarget)}{pl}{ratios}{station}{comment}");
+
+                if (circularLines == 0)
+                    seriesTarget = index;
+
+                circularLines++;
+                lastCircularCount = _instructions.Count;
+            }
+
+            void CloseSeries()
+            {
+                if (circularLines > 0 && (circularLines < 3 || circularLines % 2 == 0))
+                {
+                    _program.AddError(
+                        $"A series of consecutive circular lines needs an odd number of lines, at least 3 (start, via and end, then via and end of each chained arc), but {circularLines} were written.",
+                        seriesTarget,
+                        0);
+                }
+
+                circularLines = 0;
             }
         }
 

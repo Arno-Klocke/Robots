@@ -2,7 +2,7 @@
 
 public class DegreesToPulses() : Component(
     "Degrees To Pulses",
-    "Converts Yaskawa controller joint degrees to encoder pulses, using the pulsesPerDegree of each joint in the robot XML.",
+    "Converts Yaskawa controller joint degrees to encoder pulses, using the pulsesPerDegree, pulseSign and pulseOffset of each joint in the robot XML.",
     "Utility",
     "{3B7C5A62-0F0D-4A8B-9E54-6D1C2A7F8E19}")
 {

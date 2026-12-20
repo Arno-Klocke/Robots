@@ -19,7 +19,7 @@ static class TargetInputs
         Frame,
         External,
         Via,
-        End
+        ViaExternal
     }
 
     enum TargetKind { Cartesian, Joint }
@@ -37,12 +37,13 @@ static class TargetInputs
         ParamSpec.New<CommandParameter>("Command", "C", "Robot command.", true),
         ParamSpec.New<FrameParameter>("Frame", "F", "Base frame.", true),
         ParamSpec.New<JointsParameter>("External", "E", "External axes, or a redundant-joint constraint when supported.", true),
-        ParamSpec.New<Param_Plane>("Via", "V", "Via plane of a circular motion, the second of its three planes. The arc goes from the target plane through this plane to the end plane.", true),
-        ParamSpec.New<Param_Plane>("End", "En", "End plane of a circular motion, the third of its three planes.", true)
+        ParamSpec.New<Param_Plane>("Via", "V", "Via plane of a circular motion. The arc starts at the previous target, goes through this plane and ends at the target plane.", true),
+        ParamSpec.New<JointsParameter>("Via External", "VE", "External axes at the via point of a circular motion. Same as External when not connected.", true)
     ];
 
     /// <summary>
-    /// Reads the targets created by the component: a single target, or the three targets (start, via, end) of a circular motion.
+    /// Reads the targets created by the component: a single target, or the two targets (via, end) of a circular motion.
+    /// The target plane and the External input describe the end of the arc. The start of the arc is the previous target of the program.
     /// </summary>
     internal static Target[] Read(IGH_DataAccess DA, GH_ComponentParamServer parameters, bool isCartesian)
     {
@@ -78,20 +79,21 @@ static class TargetInputs
 
             if (motion == Motions.Circular)
             {
-                // The target plane is the start of the arc. The command only runs with the start target.
+                // The target plane is the end of the arc. The command runs with the via target: its commands before the motion
+                // are written before the arc and its commands after the motion are written after the end of the arc.
                 var via = ReadArcPlane(DA, InputIndex(Input.Via), "Via");
-                var end = ReadArcPlane(DA, InputIndex(Input.End), "End");
+                var viaExternal = Maybe(Input.ViaExternal, external) ?? external;
+                var viaCustom = Has(Input.ViaExternal, out _) ? null : externalCustom;
 
                 return
                 [
-                    new CartesianTarget(plane, configuration, motion, tool, speed, zone, command, frame, external, externalCustom, ArcPoints.Start),
-                    new CartesianTarget(via, configuration, motion, tool, speed, zone, null, frame, external, externalCustom, ArcPoints.Via),
-                    new CartesianTarget(end, configuration, motion, tool, speed, zone, null, frame, external, externalCustom, ArcPoints.End)
+                    new CartesianTarget(via, configuration, motion, tool, speed, zone, command, frame, viaExternal, viaCustom, ArcPoints.Via),
+                    new CartesianTarget(plane, configuration, motion, tool, speed, zone, null, frame, external, externalCustom, ArcPoints.End)
                 ];
             }
 
-            if (InputIndex(Input.Via) != -1 || InputIndex(Input.End) != -1)
-                throw new InvalidOperationException("The Via and End inputs are only used by Circular motion. Set Motion to Circular or remove these inputs.");
+            if (Has(Input.Via, out _) || Has(Input.ViaExternal, out _))
+                throw new InvalidOperationException("The Via and Via External inputs are only used by Circular motion. Set Motion to Circular or remove these inputs.");
 
             target = new CartesianTarget(plane, configuration, motion, tool, speed, zone, command, frame, external, externalCustom);
         }

@@ -6,7 +6,8 @@ namespace Robots.Tests;
 
 public class YaskawaAr2010Tests
 {
-    // AR2010 arm and R2L positioner (external axes J7 and J8) in one mechanical group, with the controller (pendant) conventions.
+    // AR2010 arm and R2L positioner (external axes J7 and J8) in one mechanical group, with the controller conventions:
+    // controller degrees are the Joint frame of the pendant, and the pulses follow from them with pulseSign and pulseOffset.
     const string YaskawaXml = """
         <RobotSystem name="AR2010_R2L" manufacturer="Yaskawa" controller="YRC1000">
           <Mechanisms group="0">
@@ -15,22 +16,22 @@ public class YaskawaAr2010Tests
               <Joints>
                 <Revolute number="1" a="150" d="505"
                           minrange="-180" maxrange="180" maxspeed="210"
-                          controllerSign="1" controllerOffset="0" pulsesPerDegree="1341.380" />
+                          controllerSign="1" controllerOffset="0" pulseSign="1" pulseOffset="0" pulsesPerDegree="1341.380" />
                 <Revolute number="2" a="760" d="0" θ="90"
-                          minrange="-105" maxrange="155" maxspeed="210"
-                          controllerSign="-1" controllerOffset="-90" pulsesPerDegree="1907.674" />
+                          minrange="-65" maxrange="195" maxspeed="210"
+                          controllerSign="1" controllerOffset="0" pulseSign="-1" pulseOffset="90" pulsesPerDegree="1907.674" />
                 <Revolute number="3" a="200" d="0"
-                          minrange="-86" maxrange="160" maxspeed="220"
-                          controllerSign="1" controllerOffset="0" pulsesPerDegree="1592.889" />
+                          minrange="-176" maxrange="70" maxspeed="220"
+                          controllerSign="1" controllerOffset="-90" pulseSign="1" pulseOffset="90" pulsesPerDegree="1592.889" />
                 <Revolute number="4" a="0" d="1082"
                           minrange="-150" maxrange="150" maxspeed="435"
-                          controllerSign="-1" controllerOffset="0" pulsesPerDegree="1022.862" />
+                          controllerSign="1" controllerOffset="0" pulseSign="-1" pulseOffset="0" pulsesPerDegree="1022.862" />
                 <Revolute number="5" a="0" d="0"
                           minrange="-135" maxrange="90" maxspeed="435"
-                          controllerSign="1" controllerOffset="0" pulsesPerDegree="980.239" />
+                          controllerSign="1" controllerOffset="0" pulseSign="1" pulseOffset="0" pulsesPerDegree="980.239" />
                 <Revolute number="6" a="0" d="100" θ="-180"
                           minrange="-210" maxrange="210" maxspeed="700"
-                          controllerSign="-1" controllerOffset="180" pulsesPerDegree="454.754" />
+                          controllerSign="1" controllerOffset="180" pulseSign="-1" pulseOffset="0" pulsesPerDegree="454.754" />
               </Joints>
             </RobotArm>
             <Positioner manufacturer="Yaskawa" model="R2L" payload="1000">
@@ -38,10 +39,10 @@ public class YaskawaAr2010Tests
               <Joints>
                 <Revolute number="7" a="0" d="0"
                           minrange="-120" maxrange="120" maxspeed="135"
-                          controllerSign="1" controllerOffset="0" pulsesPerDegree="2025.244" />
+                          controllerSign="1" controllerOffset="0" pulseSign="1" pulseOffset="0" pulsesPerDegree="2025.244" />
                 <Revolute number="8" a="0" d="-199"
                           minrange="-3600" maxrange="3600" maxspeed="163"
-                          controllerSign="-1" controllerOffset="0" pulsesPerDegree="1678.222" />
+                          controllerSign="-1" controllerOffset="0" pulseSign="1" pulseOffset="0" pulsesPerDegree="1678.222" />
               </Joints>
             </Positioner>
           </Mechanisms>
@@ -146,7 +147,7 @@ public class YaskawaAr2010Tests
             for (int i = 0; i < 8; i++)
             {
                 double degrees = system.RadianToDegree(Poses[pose][i], i);
-                double exact = degrees * joints[i].PulsesPerDegree!.Value;
+                double exact = joints[i].PulsesPerDegree!.Value * (joints[i].PulseSign * degrees + joints[i].PulseOffset);
                 int pulses = system.DegreeToPulse(degrees, i);
                 double back = system.DegreeToRadian(system.PulseToDegree(pulses, i), i);
 
@@ -178,6 +179,82 @@ public class YaskawaAr2010Tests
         });
     }
 
+    // Pose typed in the Joint frame of MotoSim and the pulses it shows. MotoSim truncates the typed value where the plugin rounds,
+    // hence the tolerance of one pulse.
+    static readonly double[] MotoSimJoints = [30, 60, -40, 50, 40, 70, 40, 100];
+    static readonly int[] MotoSimPulses = [40241, 57230, 79644, -51143, 39209, -31832, 81009, 167822];
+
+    [Test]
+    public void JointDegreesOfTheControllerGiveTheControllerPulses()
+    {
+        var system = ParseYaskawa(YaskawaXml);
+
+        Assert.Multiple(() =>
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                Assert.That(system.DegreeToPulse(MotoSimJoints[i], i), Is.EqualTo(MotoSimPulses[i]).Within(1), $"Joint {i + 1} pulses");
+                Assert.That(system.PulseToDegree(MotoSimPulses[i], i), Is.EqualTo(MotoSimJoints[i]).Within(5e-3), $"Joint {i + 1} degrees");
+            }
+        });
+    }
+
+    [Test]
+    public void RadiansToDegreesGivesTheJointFrameOfTheController()
+    {
+        var system = ParseYaskawa(YaskawaXml);
+
+        Assert.Multiple(() =>
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                double radians = system.DegreeToRadian(MotoSimJoints[i], i);
+                Assert.That(system.RadianToDegree(radians, i), Is.EqualTo(MotoSimJoints[i]).Within(1e-9), $"Joint {i + 1} round trip");
+            }
+        });
+    }
+
+    [Test]
+    public void PulseZeroIsTheJointPoseOfTheController()
+    {
+        var system = ParseYaskawa(YaskawaXml);
+        double[] jointsAtPulseZero = [0, 90, -90, 0, 0, 0, 0, 0];
+
+        Assert.Multiple(() =>
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                Assert.That(system.DegreeToPulse(jointsAtPulseZero[i], i), Is.Zero, $"Joint {i + 1} pulses");
+                Assert.That(system.PulseToDegree(0, i), Is.EqualTo(jointsAtPulseZero[i]).Within(1e-12), $"Joint {i + 1} degrees");
+            }
+        });
+    }
+
+    [Test]
+    public void JointWithoutPulseAttributesKeepsPlainPulses()
+    {
+        var system = ParseYaskawa(Hc10Xml);
+        var joint = system.MechanicalGroups[0].Joints[1];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(joint.PulseSign, Is.EqualTo(1));
+            Assert.That(joint.PulseOffset, Is.Zero);
+            Assert.That(system.DegreeToPulse(10, 1), Is.EqualTo(26713));
+            Assert.That(system.PulseToDegree(26713.04, 1), Is.EqualTo(10).Within(1e-9));
+        });
+    }
+
+    [Test]
+    public void InvalidPulseSignIsRejected()
+    {
+        string xml = YaskawaXml.Replace("pulseSign=\"-1\" pulseOffset=\"90\" pulsesPerDegree=\"1907.674\"", "pulseSign=\"2\" pulseOffset=\"90\" pulsesPerDegree=\"1907.674\"", StringComparison.Ordinal);
+
+        var error = Assert.Throws<ArgumentException>(() => Parse(xml));
+
+        Assert.That(error!.Message, Does.Contain("pulseSign"));
+    }
+
     [Test]
     public void JointLimitsAreControllerLimits()
     {
@@ -194,13 +271,15 @@ public class YaskawaAr2010Tests
         });
     }
 
-    [TestCase(150, false)]
-    [TestCase(160, true)]
-    public void RobotJointTwoUsesTheControllerLimit(double pendantDegrees, bool outOfRange)
+    // Joint 2 limit on the controller: -65 to 195 in Joint degrees, that is -105 to 155 in pulse degrees (pulse angle = 90 - Joint angle).
+    // The other joints stay at pulse zero.
+    [TestCase(-60, false)]
+    [TestCase(-70, true)]
+    public void RobotJointTwoUsesTheControllerLimit(double jointDegrees, bool outOfRange)
     {
         var system = ParseYaskawa(YaskawaXml);
         var joints = Enumerable.Range(0, 6)
-            .Select(i => system.DegreeToRadian(i == 1 ? pendantDegrees : 0, i))
+            .Select(i => system.DegreeToRadian(i == 1 ? jointDegrees : system.PulseToDegree(0, i), i))
             .ToArray();
 
         var solution = system.Kinematics([new JointTarget(joints, external: [0, 0])])[0];
@@ -375,11 +454,10 @@ public class YaskawaAr2010Tests
         });
     }
 
-    [Test]
-    public void CircularMotionWithAPositionerIsRejected()
+    // Arc on a circle around the home point: the via and the end targets. The arc starts at the target before the via.
+    // Each point has its own station position. The command, if any, is on the end target.
+    static CartesianTarget[] Arc(RobotSystem system, JointTarget home, double startAngle, double[][] externals, Command? endCommand = null)
     {
-        var system = Parse(YaskawaXml);
-        JointTarget home = new(Poses[0][..6], external: [0, 0]);
         var startPlane = system.Kinematics([home])[0].Planes[^1];
         const double radius = 20;
         Point3d center = new(startPlane.Origin.X + radius, startPlane.Origin.Y, startPlane.Origin.Z);
@@ -390,14 +468,139 @@ public class YaskawaAr2010Tests
             return new(point, startPlane.XAxis, startPlane.YAxis);
         }
 
-        CartesianTarget Arc(double angle, ArcPoints point)
+        double step = Math.PI / 4;
+
+        return
+        [
+            new CartesianTarget(PlaneAt(startAngle + step), motion: Motions.Circular, speed: new Speed(50), external: externals[0], arcPoint: ArcPoints.Via),
+            new CartesianTarget(PlaneAt(startAngle + 2 * step), motion: Motions.Circular, speed: new Speed(50), command: endCommand, external: externals[1], arcPoint: ArcPoints.End)
+        ];
+    }
+
+    // The same system without its positioner: circular lines are written as MOVC.
+    static IndustrialSystem ParseWithoutPositioner() =>
+        Parse(System.Text.RegularExpressions.Regex.Replace(YaskawaXml, "<Positioner.*?</Positioner>", "", System.Text.RegularExpressions.RegexOptions.Singleline));
+
+    static string[] LinesStartingWith(Program program, string prefix) =>
+        [.. JobLines(program).Where(line => line.StartsWith(prefix, StringComparison.Ordinal))];
+
+    [Test]
+    public void PositionerThetaTurnsTheFlangePlaneAroundTheJointAxis()
+    {
+        static Plane Flange(string xml)
         {
-            return new(PlaneAt(angle), motion: Motions.Circular, speed: new Speed(50), external: [0, 0], arcPoint: point);
+            var system = Parse(xml);
+            return system.MechanicalGroups[0].Externals[0].Joints[1].Plane;
         }
 
-        Program program = new("P", system, [TestRobots.Toolpath(home, Arc(0, ArcPoints.Start), Arc(Math.PI / 2, ArcPoints.Via), Arc(1.5 * Math.PI, ArcPoints.End))]);
+        var plain = Flange(YaskawaXml);
+        var turned = Flange(YaskawaXml.Replace("d=\"-199\"", "d=\"-199\" θ=\"90\"", StringComparison.Ordinal));
 
-        Assert.That(program.Errors, Has.Some.Contains("SMOVC"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(Vector3d.VectorAngle(plain.XAxis, turned.XAxis), Is.EqualTo(Math.PI / 2).Within(1e-9));
+            Assert.That(Vector3d.VectorAngle(plain.Normal, turned.Normal), Is.LessThan(1e-9));
+            Assert.That(turned.Origin.DistanceTo(plain.Origin), Is.LessThan(1e-9));
+        });
+    }
+
+    [Test]
+    public void CircularMotionWithAPositionerWritesTheStartViaAndEndAsSmovc()
+    {
+        var system = Parse(YaskawaXml);
+        JointTarget home = new(Poses[0][..6], external: [0, 0]);
+        var arc = Arc(system, home, 0, [[0.1, 0.2], [0.2, 0.4]]);
+
+        Program program = new("P", system, [TestRobots.Toolpath(home, arc[0], arc[1])]);
+
+        Assert.That(program.Errors, Is.Empty);
+
+        var circular = LinesStartingWith(program, "SMOVC ");
+        var lines = JobLines(program);
+
+        string Position(string reference) =>
+            lines.Single(line => line.StartsWith(reference + "=", StringComparison.Ordinal))[(reference.Length + 1)..];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(circular, Has.Length.EqualTo(3));
+            Assert.That(circular, Has.All.Contain("  +MOVJ EC"));
+            Assert.That(circular, Has.None.Contain("VJ="));
+            Assert.That(lines, Has.None.StartsWith("MOVC "));
+
+            // The first circular line is the target before the via, here the home target.
+            Assert.That(Position("C00001"), Is.EqualTo(Position("C00000")));
+            Assert.That(Position("EC00001"), Is.EqualTo(Position("EC00000")));
+        });
+    }
+
+    [Test]
+    public void ChainedArcsWriteTheStartOnlyOnce()
+    {
+        var system = Parse(YaskawaXml);
+        JointTarget home = new(Poses[0][..6], external: [0, 0]);
+        var first = Arc(system, home, 0, [[0.1, 0.2], [0.2, 0.4]]);
+        var second = Arc(system, home, 2 * Math.PI / 4, [[0.3, 0.6], [0.4, 0.8]]);
+
+        Program program = new("P", system, [TestRobots.Toolpath(home, first[0], first[1], second[0], second[1])]);
+
+        Assert.That(program.Errors, Is.Empty);
+        Assert.That(LinesStartingWith(program, "SMOVC "), Has.Length.EqualTo(5));
+    }
+
+    [Test]
+    public void ACommandBetweenTwoArcsCutsTheChainAndTheSecondArcWritesItsStart()
+    {
+        var system = Parse(YaskawaXml);
+        JointTarget home = new(Poses[0][..6], external: [0, 0]);
+        var first = Arc(system, home, 0, [[0.1, 0.2], [0.2, 0.4]], new Robots.Commands.Wait(1));
+        var second = Arc(system, home, 2 * Math.PI / 4, [[0.3, 0.6], [0.4, 0.8]]);
+
+        Program program = new("P", system, [TestRobots.Toolpath(home, first[0], first[1], second[0], second[1])]);
+        var lines = JobLines(program);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(program.Errors, Is.Empty);
+            Assert.That(LinesStartingWith(program, "SMOVC "), Has.Length.EqualTo(6));
+            Assert.That(lines, Does.Contain("TIMER T=1.00"));
+        });
+    }
+
+    [Test]
+    public void CircularMotionWithoutAPositionerWritesMovcLines()
+    {
+        var system = ParseWithoutPositioner();
+        JointTarget home = new(Poses[0][..6]);
+        var arc = Arc(system, home, 0, [[], []]);
+        var second = Arc(system, home, 2 * Math.PI / 4, [[], []]);
+
+        Program single = new("Single", system, [TestRobots.Toolpath(home, arc[0], arc[1])]);
+        Program chained = new("Chained", system, [TestRobots.Toolpath(home, arc[0], arc[1], second[0], second[1])]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(single.Errors, Is.Empty);
+            Assert.That(chained.Errors, Is.Empty);
+            Assert.That(LinesStartingWith(single, "MOVC "), Has.Length.EqualTo(3));
+            Assert.That(LinesStartingWith(chained, "MOVC "), Has.Length.EqualTo(5));
+            Assert.That(JobLines(single), Has.None.StartsWith("SMOVC "));
+        });
+    }
+
+    [Test]
+    public void ASeriesOfCircularLinesWithAnEvenCountIsRefused()
+    {
+        var system = ParseWithoutPositioner();
+        JointTarget home = new(Poses[0][..6]);
+        var arc = Arc(system, home, 0, [[], []]);
+
+        // A command before the end target cuts the series after the start and the via: two lines.
+        CartesianTarget cutEnd = new(arc[1].Plane, motion: Motions.Circular, speed: new Speed(50), command: new Robots.Commands.Wait(1, runBefore: true), arcPoint: ArcPoints.End);
+
+        Program program = new("P", system, [TestRobots.Toolpath(home, arc[0], cutEnd)]);
+
+        Assert.That(program.Errors.Any(error => error.Contains("odd number of lines, at least 3")), Is.True);
     }
 
     [Test]

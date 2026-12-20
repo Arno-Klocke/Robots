@@ -150,6 +150,8 @@ static class RobotSystemParser
             int controllerSign = jointElement.GetIntOrNull("controllerSign") ?? 1;
             double controllerOffset = jointElement.GetDoubleOrNull("controllerOffset") ?? 0;
             double? pulsesPerDegree = jointElement.GetDoubleOrNull("pulsesPerDegree");
+            int pulseSign = jointElement.GetIntOrNull("pulseSign") ?? 1;
+            double pulseOffset = jointElement.GetDoubleOrNull("pulseOffset") ?? 0;
             int number = jointElement.GetIntAttribute("number") - 1;
 
             if (!double.IsFinite(maxSpeed) || maxSpeed <= 0)
@@ -179,6 +181,12 @@ static class RobotSystemParser
             if (!double.IsFinite(controllerOffset))
                 throw new ArgumentException($"Joint {number + 1} in '{model}' must have a finite controllerOffset.");
 
+            if (pulseSign is not (-1 or 1))
+                throw new ArgumentException($"Joint {number + 1} in '{model}' must have a pulseSign of -1 or 1, or omit it.");
+
+            if (!double.IsFinite(pulseOffset))
+                throw new ArgumentException($"Joint {number + 1} in '{model}' must have a finite pulseOffset.");
+
             if (pulsesPerDegree is { } pulses && (!double.IsFinite(pulses) || pulses <= 0))
                 throw new ArgumentException($"Joint {number + 1} in '{model}' must have a finite, positive pulsesPerDegree.");
 
@@ -190,8 +198,8 @@ static class RobotSystemParser
 
             joints[i] = jointElement.Name.LocalName switch
             {
-                "Revolute" => new RevoluteJoint { Index = i, Number = number, A = a, D = d, Alpha = alpha, Theta = theta, Sign = sign, ControllerSign = controllerSign, ControllerOffset = controllerOffset, PulsesPerDegree = pulsesPerDegree, Range = range, MaxSpeed = maxSpeed, Mesh = meshes.Display[i + 1], CollisionMesh = meshes.Collision[i + 1] },
-                "Prismatic" => new PrismaticJoint { Index = i, Number = number, A = a, D = d, Alpha = alpha, Theta = theta, Sign = sign, ControllerSign = controllerSign, ControllerOffset = controllerOffset, PulsesPerDegree = pulsesPerDegree, Range = range, MaxSpeed = maxSpeed, Mesh = meshes.Display[i + 1], CollisionMesh = meshes.Collision[i + 1] },
+                "Revolute" => new RevoluteJoint { Index = i, Number = number, A = a, D = d, Alpha = alpha, Theta = theta, Sign = sign, ControllerSign = controllerSign, ControllerOffset = controllerOffset, PulseSign = pulseSign, PulseOffset = pulseOffset, PulsesPerDegree = pulsesPerDegree, Range = range, MaxSpeed = maxSpeed, Mesh = meshes.Display[i + 1], CollisionMesh = meshes.Collision[i + 1] },
+                "Prismatic" => new PrismaticJoint { Index = i, Number = number, A = a, D = d, Alpha = alpha, Theta = theta, Sign = sign, ControllerSign = controllerSign, ControllerOffset = controllerOffset, PulseSign = pulseSign, PulseOffset = pulseOffset, PulsesPerDegree = pulsesPerDegree, Range = range, MaxSpeed = maxSpeed, Mesh = meshes.Display[i + 1], CollisionMesh = meshes.Collision[i + 1] },
                 _ => throw new ArgumentException("Invalid joint type.")
             };
         }

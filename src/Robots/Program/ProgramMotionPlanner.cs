@@ -278,8 +278,8 @@ class ProgramMotionPlanner
     static int GetDivisions(CircularArc arc, double stepSize) =>
         Max(1, (int)Ceiling(Max(arc.Length / stepSize, arc.RotationAngle / AngularStep)));
 
-    // A circular motion is three consecutive targets: start, via and end. The motion to the start is linear.
-    // The arc is then simulated as two segments: start to via, then via to end.
+    // A circular motion is two consecutive targets: via and end. The start of the arc is the target before the via.
+    // The arc is simulated as two segments: previous target to via, then via to end.
     CircularArc?[] CreateArcs(List<SystemTarget> systemTargets, int index)
     {
         var systemTarget = systemTargets[index];
@@ -312,7 +312,7 @@ class ProgramMotionPlanner
         return arcs;
     }
 
-    // The start, via and end of a circular motion must be reached in the same robot configuration.
+    // The start (the target before the via), the via and the end of a circular motion must be reached in the same robot configuration.
     void CheckArcConfiguration(SystemTarget systemTarget, SystemTarget previous)
     {
         foreach (var target in systemTarget.ProgramTargets)
@@ -330,7 +330,7 @@ class ProgramMotionPlanner
                 continue;
             }
 
-            _program.AddError("The start, via and end targets of a circular motion must have the same robot configuration.", target.Index, target.Group);
+            _program.AddError("The target before a circular motion, its via and its end must have the same robot configuration.", target.Index, target.Group);
         }
     }
 

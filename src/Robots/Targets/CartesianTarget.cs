@@ -7,9 +7,10 @@ public enum RobotConfigurations { None = 0, Shoulder = 1, Elbow = 2, Wrist = 4, 
 public enum Motions { Joint, Linear, Process, Circular }
 
 /// <summary>
-/// Position of a target inside the three consecutive targets of a circular motion.
+/// Position of a target inside the two consecutive targets of a circular motion.
+/// The start of the arc is the target before the via target.
 /// </summary>
-public enum ArcPoints { Start, Via, End }
+public enum ArcPoints { Via, End }
 
 public class CartesianTarget(Plane plane, RobotConfigurations? configuration = null, Motions motion = Motions.Joint, Tool? tool = null, Speed? speed = null, Zone? zone = null, Command? command = null, Frame? frame = null, double[]? external = null, string[]? externalCustom = null, ArcPoints? arcPoint = null)
     : Target(tool, speed, zone, command, frame, external, externalCustom)
@@ -19,8 +20,8 @@ public class CartesianTarget(Plane plane, RobotConfigurations? configuration = n
     public Motions Motion { get; init => field = ValidateMotion(value); } = ValidateMotion(motion);
 
     /// <summary>
-    /// Role of this target in a circular motion. A circular motion is made of three consecutive targets: start, via and end.
-    /// The motion to the start is linear, then the arc goes from the start through the via to the end.
+    /// Role of this target in a circular motion. A circular motion is made of two consecutive targets: via and end.
+    /// The start of the arc is always the target before the via target, so the arc goes from the previous target through the via to the end.
     /// Only set when <see cref="Motion"/> is <see cref="Motions.Circular"/>.
     /// </summary>
     public ArcPoints? ArcPoint { get; } = ValidateArcPoint(arcPoint, motion);
@@ -59,7 +60,7 @@ public class CartesianTarget(Plane plane, RobotConfigurations? configuration = n
             throw new ArgumentOutOfRangeException(nameof(arcPoint), arcPoint, "Arc point is invalid.");
 
         if (motion == Motions.Circular && arcPoint is null)
-            throw new ArgumentException("Circular motion requires an arc point: start, via or end.", nameof(arcPoint));
+            throw new ArgumentException("Circular motion requires an arc point: via or end.", nameof(arcPoint));
 
         if (motion != Motions.Circular && arcPoint is not null)
             throw new ArgumentException("An arc point can only be used with circular motion.", nameof(arcPoint));

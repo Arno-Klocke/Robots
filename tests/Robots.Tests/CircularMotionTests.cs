@@ -1,4 +1,4 @@
-﻿using NUnit.Framework;
+using NUnit.Framework;
 using Rhino.Geometry;
 
 namespace Robots.Tests;
@@ -133,14 +133,13 @@ public class CircularMotionTests
         });
     }
 
-    // The three targets of a circular motion, in the order start, via, end.
-    static CartesianTarget[] Circle(Plane start, Plane via, Plane end, double? speed = null, Zone? zone = null)
+    // The two targets of a circular motion, in the order via, end. The arc starts at the target before the via.
+    static CartesianTarget[] Circle(Plane via, Plane end, double? speed = null, Zone? zone = null)
     {
         Speed? targetSpeed = speed is { } value ? new(value) : null;
 
         return
         [
-            new(start, motion: Motions.Circular, speed: targetSpeed, zone: zone, arcPoint: ArcPoints.Start),
             new(via, motion: Motions.Circular, speed: targetSpeed, zone: zone, arcPoint: ArcPoints.Via),
             new(end, motion: Motions.Circular, speed: targetSpeed, zone: zone, arcPoint: ArcPoints.End)
         ];
@@ -163,8 +162,9 @@ public class CircularMotionTests
             return new(point, startPlane.XAxis, startPlane.YAxis);
         }
 
+        // The arc starts at the home target, which is at the plane of angle 0.
         var via = PlaneAt(Math.PI / 2);
-        var circle = Circle(PlaneAt(0), via, PlaneAt(1.5 * Math.PI), speed);
+        var circle = Circle(via, PlaneAt(1.5 * Math.PI), speed);
         Program program = new("Arc", robot, [TestRobots.Toolpath([home, .. circle])]);
 
         Assert.That(program.Errors, Is.Empty);
@@ -177,8 +177,8 @@ public class CircularMotionTests
             Assert.That(program.Duration, Is.EqualTo(length / speed).Within(0.05));
             Assert.That(samples, Has.Length.GreaterThan(50));
             Assert.That(samples.Max(sample => Math.Abs(sample.Origin.DistanceTo(center) - radius)), Is.LessThan(1e-3));
-            Assert.That(program.Targets[2].Planes[^1].Origin.DistanceTo(via.Origin), Is.LessThan(1e-3));
-            Assert.That(program.Targets[3].Planes[^1].Origin.DistanceTo(PlaneAt(1.5 * Math.PI).Origin), Is.LessThan(1e-3));
+            Assert.That(program.Targets[1].Planes[^1].Origin.DistanceTo(via.Origin), Is.LessThan(1e-3));
+            Assert.That(program.Targets[2].Planes[^1].Origin.DistanceTo(PlaneAt(1.5 * Math.PI).Origin), Is.LessThan(1e-3));
         });
     }
 
@@ -189,21 +189,24 @@ public class CircularMotionTests
         var abb = TestRobots.AbbIrb120();
         JointTarget home = new([0, 0.5, 0.3, 0, 0.8, 0]);
         var plane = robot.Kinematics([home])[0].Planes[^1];
-        var circle = Circle(plane, plane, plane);
-        var flyBy = Circle(plane, plane, plane, zone: new(10));
+        var circle = Circle(plane, plane);
+        var flyBy = Circle(plane, plane, zone: new(10));
+        JointTarget flyByHome = new([0, 0.5, 0.3, 0, 0.8, 0], zone: new(10));
 
-        Program first = new("First", robot, [TestRobots.Toolpath(circle[0], circle[1], circle[2])]);
+        Program first = new("First", robot, [TestRobots.Toolpath(circle[0], circle[1])]);
         Program zone = new("Zone", robot, [TestRobots.Toolpath([home, .. flyBy])]);
-        Program incomplete = new("Incomplete", robot, [TestRobots.Toolpath(home, circle[0], circle[2])]);
+        Program previousZone = new("PreviousZone", robot, [TestRobots.Toolpath([flyByHome, .. circle])]);
+        Program incomplete = new("Incomplete", robot, [TestRobots.Toolpath(home, circle[0])]);
         Program orphan = new("Orphan", robot, [TestRobots.Toolpath(home, circle[1])]);
         Program unsupported = new("Unsupported", abb, [TestRobots.Toolpath([home, .. circle])]);
 
         Assert.Multiple(() =>
         {
-            Assert.That(first.Errors.Any(error => error.Contains("The first target cannot be the start of a circular motion.")), Is.True);
+            Assert.That(first.Errors.Any(error => error.Contains("The first target cannot be the via of a circular motion")), Is.True);
             Assert.That(zone.Errors.Any(error => error.Contains("Fly-by zones are not supported on or before circular motions.")), Is.True);
-            Assert.That(incomplete.Errors.Any(error => error.Contains("needs three consecutive targets")), Is.True);
-            Assert.That(orphan.Errors.Any(error => error.Contains("needs three consecutive targets")), Is.True);
+            Assert.That(previousZone.Errors.Any(error => error.Contains("Fly-by zones are not supported on or before circular motions.")), Is.True);
+            Assert.That(incomplete.Errors.Any(error => error.Contains("needs two consecutive targets")), Is.True);
+            Assert.That(orphan.Errors.Any(error => error.Contains("needs two consecutive targets")), Is.True);
             Assert.That(unsupported.Errors.Any(error => error.Contains("Circular motion is not supported by")), Is.True);
         });
     }

@@ -203,8 +203,8 @@ public class CircularMotionTests
         Assert.Multiple(() =>
         {
             Assert.That(first.Errors.Any(error => error.Contains("The first target cannot be the via of a circular motion")), Is.True);
-            Assert.That(zone.Errors.Any(error => error.Contains("Fly-by zones are not supported on or before circular motions.")), Is.True);
-            Assert.That(previousZone.Errors.Any(error => error.Contains("Fly-by zones are not supported on or before circular motions.")), Is.True);
+            Assert.That(zone.Errors.Any(error => error.Contains("Fly-by zones")), Is.False);
+            Assert.That(previousZone.Errors.Any(error => error.Contains("Fly-by zones")), Is.False);
             Assert.That(incomplete.Errors.Any(error => error.Contains("needs two consecutive targets")), Is.True);
             Assert.That(orphan.Errors.Any(error => error.Contains("needs two consecutive targets")), Is.True);
             Assert.That(unsupported.Errors.Any(error => error.Contains("Circular motion is not supported by")), Is.True);

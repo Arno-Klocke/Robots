@@ -371,7 +371,8 @@ class ProgramMotionPlanner
 
     void BuildMotionSegments(List<SystemTarget> systemTargets, double stepSize)
     {
-        if (!HasFlyby(systemTargets))
+        // Yaskawa zones are PL numbers, only used by the post processor.
+        if (_robotSystem.Manufacturer == Manufacturers.Yaskawa || !HasFlyby(systemTargets))
         {
             AddLineSegments(Keyframes);
             return;

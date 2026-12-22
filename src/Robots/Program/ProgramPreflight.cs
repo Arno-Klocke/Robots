@@ -47,11 +47,10 @@ class ProgramPreflight(Program program)
     }
 
     // A circular motion is two consecutive targets of the same group: via and end.
-    // The start of the arc is the target before the via, so that target must exist and must be reached exactly.
+    // The start of the arc is the target before the via, so that target must exist.
     void ValidateCircularMotions(List<SystemTarget> systemTargets)
     {
         const string structure = "A circular motion needs two consecutive targets: via and end.";
-        const string flyBy = "Fly-by zones are not supported on or before circular motions.";
 
         for (int i = 0; i < systemTargets.Count; i++)
         {
@@ -75,9 +74,6 @@ class ProgramPreflight(Program program)
                     {
                         var previous = systemTargets[i - 1].ProgramTargets[group].Target;
 
-                        if (previous.Zone.IsFlyBy)
-                            _program.AddError(flyBy, programTarget.Index, group);
-
                         if (!Equals(previous.Tool, circular.Tool) || !Equals(previous.Frame, circular.Frame))
                             _program.AddError("The target before a circular motion must have the same tool and frame as the circular motion.", programTarget.Index, group);
                     }
@@ -87,9 +83,6 @@ class ProgramPreflight(Program program)
                     if (ArcPointAt(systemTargets, i - 1, group) != ArcPoints.Via)
                         _program.AddError(structure, programTarget.Index, group);
                 }
-
-                if (circular.Zone.IsFlyBy)
-                    _program.AddError(flyBy, programTarget.Index, group);
             }
         }
     }

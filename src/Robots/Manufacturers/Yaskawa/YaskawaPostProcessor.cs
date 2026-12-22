@@ -187,8 +187,8 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
                 string comment = LineComment(programTarget);
                 string ratios = AccelerationRatios(programTarget);
 
-                // On an arc, only the end point carries the PL.
-                string pl = isVia ? "" : PrecisionLevel(programTarget, isLast: j == _program.Targets.Count - 1);
+                // Every motion line carries the PL, circular lines included.
+                string pl = PrecisionLevel(programTarget, isLast: j == _program.Targets.Count - 1);
                 int[] pulses = Pulses(programTarget);
                 int[]? stationPulses = _station is null ? null : ExternalPulses(programTarget);
 
@@ -200,7 +200,7 @@ sealed partial class YaskawaPostProcessor : IPostProcessor
                     // The start of the arc is the target before the via, with the speed of the arc.
                     var start = _program.Targets[j - 1].ProgramTargets[0];
                     int[]? startStation = _station is null ? null : ExternalPulses(start);
-                    AddCircularLine(Pulses(start), startStation, target, "", ratios, "", programTarget.Index);
+                    AddCircularLine(Pulses(start), startStation, target, pl, ratios, "", programTarget.Index);
                 }
 
                 if (isVia || isEnd)
